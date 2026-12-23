@@ -109,27 +109,34 @@ function pintar(){
   $('grafica').innerHTML=`<h2>Evolución</h2><svg viewBox="0 0 396 180" aria-label="Sistólica y diastólica">${g[0].unidad==='mmHg'?ref(135)+ref(85):''}${linea('sis','--sis')}${linea('dia','--dia')}</svg><div class="info">Rojo: sistólica · Azul: diastólica · Línea de puntos: 135/85</div>`;
 }
 $('usuario').onchange=pintar;
+// Aparato ya autorizado: si el navegador lo recuerda, se conecta sin mostrar la lista
+let aparato=null;
+navigator.bluetooth?.getDevices?.().then(l=>{aparato=aparato||l[0]||null}).catch(()=>{});
 $('leer').onclick=async()=>{
   if(!navigator.bluetooth){estado('Este navegador no tiene Bluetooth web. En iPhone ábrela con Bluefy.');return}
   try{
-    estado('Elige el tensiómetro…');
-    const disp=await navigator.bluetooth.requestDevice({
-      filters:[{services:['blood_pressure']},{namePrefix:'SBM'}],
-      optionalServices:['blood_pressure']});
+    if(!aparato){
+      estado('Elige el tensiómetro…');
+      aparato=await navigator.bluetooth.requestDevice({
+        filters:[{services:['blood_pressure']},{namePrefix:'SBM'}],
+        optionalServices:['blood_pressure']});
+    }
+    const disp=aparato;
     let total=0,nuevas=0;
-    disp.addEventListener('gattserverdisconnected',()=>estado(`Terminado: ${total} recibidas, ${nuevas} nuevas.`),{once:true});
+    disp.ongattserverdisconnected=()=>estado(`Terminado: ${total} recibidas, ${nuevas} nuevas.`);
     estado('Conectando… si pide PIN, copia el de la pantalla del tensiómetro.');
-    const srv=await disp.gatt.connect();
+    let reloj;
+    const srv=await Promise.race([disp.gatt.connect(),new Promise((_,no)=>{reloj=setTimeout(()=>{disp.gatt.disconnect();no(new Error('no responde. Pulsa M y vuelve a tocar «Leer».'))},20000)})]).finally(()=>clearTimeout(reloj));
     const car=await (await srv.getPrimaryService('blood_pressure')).getCharacteristic('blood_pressure_measurement');
-    car.addEventListener('characteristicvaluechanged',ev=>{
+    car.oncharacteristicvaluechanged=ev=>{
       try{
         total++;
         if(anadir(interpretar(ev.target.value))){nuevas++;guardar();pintar()}
         estado(`Recibiendo: ${total}…`);
       }catch(e){estado('Dato no reconocido: '+e.message)}
-    });
+    };
     await car.startNotifications();
-  }catch(e){estado('No se pudo leer: '+e.message)}
+  }catch(e){aparato=null;estado('No se pudo leer: '+e.message)}
 };
 $('csv').onclick=async()=>{
   const t='usuario,fecha,sistolica,diastolica,media,pulso,unidad,ritmo_irregular\n'+datos.map(x=>[x.usuario==null?'':x.usuario+1,x.fecha,x.sis,x.dia,x.media,x.pulso,x.unidad,x.arritmia?'si':'no'].join(',')).join('\n');
