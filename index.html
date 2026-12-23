@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mi tensión</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px;max-width:600px;margin:auto}
+button,select{font:inherit;padding:12px;border-radius:10px;border:1px solid #8886;margin:4px 0}
+#leer{width:100%;background:#1668dc;color:#fff;border:0}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:8px 4px;border-bottom:1px solid #8884;text-align:right}
+td:first-child,th:first-child{text-align:left}
+svg{width:100%;height:auto}
+</style>
+</head>
+<body>
+<h1>Mi tensión</h1>
+<button id="leer">Leer tensiómetro</button>
+<p id="estado" role="status">Pulsa el botón M del tensiómetro y luego «Leer».</p>
+<label>Usuario <select id="usuario"></select></label>
+<div id="grafica"></div>
+<table><thead><tr><th>Fecha</th><th>SIS</th><th>DIA</th><th>Pulso</th></tr></thead><tbody id="filas"></tbody></table>
+<p><button id="csv">Exportar CSV</button> <button id="borrar">Borrar historial</button></p>
+<script>
+const CLAVE='tension-v1';
+let datos=[];
+try{datos=JSON.parse(localStorage.getItem(CLAVE))||[]}catch(e){}
+const $=id=>document.getElementById(id);
+const estado=t=>$('estado').textContent=t;
+
+// SFLOAT de 16 bits; con exponente 0 equivale al entero que envía la serie SBM
+function sfloat(v){
+  let m=v&0x0fff, e=v>>12;
+  if(m>=0x07fe&&m<=0x0802) return null;
+  if(m>=0x0800) m-=0x1000;
+  if(e>=8) e-=16;
+  return m*Math.pow(10,e);
+}
+function interpretar(d){
+  const f=d.getUint8(0);
+  let i=1;
+  const n=()=>{const v=sfloat(d.getUint16(i,true));i+=2;return v};
+  const r={sis:n(),dia:n(),media:n(),unidad:f&1?'kPa':'mmHg',fecha:null,pulso:null,usuario:null,arritmia:false};
+  if(f&2){
+    const p=x=>String(x).padStart(2,'0');
+    r.fecha=`${d.getUint16(i,true)}-${p(d.getUint8(i+2))}-${p(d.getUint8(i+3))} ${p(d.getUint8(i+4))}:${p(d.getUint8(i+5))}:${p(d.getUint8(i+6))}`;
+    i+=7;
+  }
+  if(f&4) r.pulso=n();
+  if(f&8) r.usuario=d.getUint8(i++);
+  if(f&16) r.arritmia=!!(d.getUint16(i,true)&4);
+  return r;
+}
+function guardar(){
+  try{localStorage.setItem(CLAVE,JSON.stringify(datos))}
+  catch(e){estado('No se pudo guardar: exporta el CSV antes de cerrar.')}
+}
+function anadir(r){
+  if(datos.some(x=>x.fecha===r.fecha&&x.usuario===r.usuario&&x.sis===r.sis&&x.dia===r.dia)) return false;
+  datos.push(r);
+  datos.sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)));
+  return true;
+}
+function visibles(){
+  const u=$('usuario').value;
+  return datos.filter(x=>String(x.usuario)===u);
+}
+function pintar(){
+  const sel=$('usuario'), previo=sel.value;
+  const us=[...new Set(datos.map(x=>String(x.usuario)))].sort();
+  sel.innerHTML=us.map(u=>`<option value="${u}">${u==='null'?'-':Number(u)+1}</option>`).join('');
+  if(us.includes(previo)) sel.value=previo;
+  const v=visibles();
+  $('filas').innerHTML=v.map(x=>`<tr><td>${x.fecha?x.fecha.slice(0,16):'sin fecha'}${x.arritmia?' ⚠︎ ritmo irregular':''}</td><td>${x.sis??'-'}</td><td>${x.dia??'-'}</td><td>${x.pulso??'-'}</td></tr>`).join('');
+  const g=v.slice(0,30).reverse();
+  if(g.length<2){$('grafica').innerHTML='';return}
+  const todos=g.flatMap(x=>[x.sis,x.dia]).filter(n=>n!=null);
+  const min=Math.min(...todos)-5, max=Math.max(...todos)+5;
+  const linea=(k,c)=>`<polyline fill="none" stroke="${c}" stroke-width="3" points="${g.map((x,i)=>x[k]==null?'':`${30+i*(360/(g.length-1))},${170-(x[k]-min)/(max-min)*160}`).join(' ')}"/>`;
+  $('grafica').innerHTML=`<svg viewBox="0 0 400 180" aria-label="Sistólica y diastólica">
+  <text x="0" y="14" font-size="12" fill="currentColor">${Math.round(max)}</text>
+  <text x="0" y="170" font-size="12" fill="currentColor">${Math.round(min)}</text>
+  ${linea('sis','#e5484d')}${linea('dia','#1668dc')}</svg><p>Rojo: sistólica · Azul: diastólica</p>`;
+}
+$('usuario').onchange=pintar;
+$('leer').onclick=async()=>{
+  if(!navigator.bluetooth){estado('Este navegador no tiene Bluetooth web. En iPhone ábrela con Bluefy.');return}
+  try{
+    estado('Elige el tensiómetro…');
+    const disp=await navigator.bluetooth.requestDevice({
+      filters:[{services:['blood_pressure']},{namePrefix:'SBM'}],
+      optionalServices:['blood_pressure']});
+    let total=0,nuevas=0;
+    disp.addEventListener('gattserverdisconnected',()=>estado(`Terminado: ${total} recibidas, ${nuevas} nuevas.`),{once:true});
+    estado('Conectando… si pide PIN, copia el de la pantalla del tensiómetro.');
+    const srv=await disp.gatt.connect();
+    const car=await (await srv.getPrimaryService('blood_pressure')).getCharacteristic('blood_pressure_measurement');
+    car.addEventListener('characteristicvaluechanged',ev=>{
+      try{
+        total++;
+        if(anadir(interpretar(ev.target.value))){nuevas++;guardar();pintar()}
+        estado(`Recibiendo: ${total}…`);
+      }catch(e){estado('Dato no reconocido: '+e.message)}
+    });
+    await car.startNotifications();
+  }catch(e){estado('No se pudo leer: '+e.message)}
+};
+$('csv').onclick=async()=>{
+  const t='usuario,fecha,sistolica,diastolica,media,pulso,unidad,ritmo_irregular\n'+datos.map(x=>[x.usuario==null?'':x.usuario+1,x.fecha,x.sis,x.dia,x.media,x.pulso,x.unidad,x.arritmia?'si':'no'].join(',')).join('\n');
+  const file=new File([t],'tension.csv',{type:'text/csv'});
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return}
+  }catch(e){if(e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download='tension.csv';a.click();
+};
+$('borrar').onclick=()=>{if(confirm('¿Borrar el historial guardado en este móvil?')){datos=[];guardar();pintar()}};
+pintar();
+</script>
+</body>
+</html>
