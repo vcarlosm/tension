@@ -5,24 +5,42 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mi tensión</title>
 <style>
-:root{color-scheme:light dark}
-body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px;max-width:600px;margin:auto}
-button,select{font:inherit;padding:12px;border-radius:10px;border:1px solid #8886;margin:4px 0}
-#leer{width:100%;background:#1668dc;color:#fff;border:0}
-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-td,th{padding:8px 4px;border-bottom:1px solid #8884;text-align:right}
-td:first-child,th:first-child{text-align:left}
-svg{width:100%;height:auto}
+:root{color-scheme:light dark;--fondo:#f2f4f8;--caja:#fff;--texto:#111827;--suave:#6b7280;--borde:#e5e7eb;--sis:#e5484d;--dia:#2563eb}
+@media(prefers-color-scheme:dark){:root{--fondo:#0b0f17;--caja:#161c27;--texto:#f3f4f6;--suave:#9ca3af;--borde:#263041;--dia:#60a5fa}}
+*{box-sizing:border-box}
+body{font:16px -apple-system,system-ui,sans-serif;background:var(--fondo);color:var(--texto);margin:auto;padding:16px;max-width:520px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+h1{font-size:28px;margin:0}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--suave);margin:0 0 10px}
+button,select{font:inherit;border-radius:14px;border:1px solid var(--borde);background:var(--caja);color:var(--texto);padding:12px 16px}
+#leer{width:100%;background:var(--dia);border:0;color:#fff;font-weight:600;font-size:18px;padding:16px}
+#estado{color:var(--suave);font-size:14px;text-align:center;margin:10px 0 16px}
+.caja{background:var(--caja);border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:0 1px 3px #0001}
+.caja:empty{display:none}
+.grande{font-size:56px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.grande small{font-size:28px;color:var(--suave);font-weight:500}
+.info{color:var(--suave);font-size:14px;margin-top:8px}
+.tres{display:grid;grid-template-columns:repeat(3,1fr);text-align:center}
+.tres b{display:block;font-size:26px}
+.tres span{font-size:12px;color:var(--suave)}
+.fila{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--borde);font-variant-numeric:tabular-nums}
+.fila b{font-size:20px}
+.aviso{color:#d97706;font-size:13px}
+.pie{display:flex;gap:8px}
+.pie button{flex:1}
+#borrar{color:var(--sis)}
+svg{width:100%;height:auto;display:block}
 </style>
 </head>
 <body>
-<h1>Mi tensión</h1>
+<header><h1>Mi tensión</h1><label>Usuario <select id="usuario"></select></label></header>
 <button id="leer">Leer tensiómetro</button>
-<p id="estado" role="status">Pulsa el botón M del tensiómetro y luego «Leer».</p>
-<label>Usuario <select id="usuario"></select></label>
-<div id="grafica"></div>
-<table><thead><tr><th>Fecha</th><th>SIS</th><th>DIA</th><th>Pulso</th></tr></thead><tbody id="filas"></tbody></table>
-<p><button id="csv">Exportar CSV</button> <button id="borrar">Borrar historial</button></p>
+<p id="estado" role="status">Pulsa M en el tensiómetro y luego «Leer».</p>
+<section class="caja" id="ultima"></section>
+<section class="caja" id="media"></section>
+<section class="caja" id="grafica"></section>
+<section class="caja"><h2>Historial</h2><div id="filas"></div></section>
+<div class="pie"><button id="csv">Exportar CSV</button><button id="borrar">Borrar historial</button></div>
 <script>
 const CLAVE='tension-v1';
 let datos=[];
@@ -73,39 +91,52 @@ function pintar(){
   sel.innerHTML=us.map(u=>`<option value="${u}">${u==='null'?'-':Number(u)+1}</option>`).join('');
   if(us.includes(previo)) sel.value=previo;
   const v=visibles();
-  $('filas').innerHTML=v.map(x=>`<tr><td>${x.fecha?x.fecha.slice(0,16):'sin fecha'}${x.arritmia?' ⚠︎ ritmo irregular':''}</td><td>${x.sis??'-'}</td><td>${x.dia??'-'}</td><td>${x.pulso??'-'}</td></tr>`).join('');
-  const g=v.slice(0,30).reverse();
+  const fecha=x=>x.fecha?`${x.fecha.slice(8,10)}/${x.fecha.slice(5,7)}/${x.fecha.slice(0,4)} · ${x.fecha.slice(11,16)}`:'sin fecha';
+  const aviso=x=>x.arritmia?'<div class="aviso">⚠︎ ritmo irregular</div>':'';
+  const u=v[0];
+  $('ultima').innerHTML=u?`<h2>Última toma</h2><div class="grande">${u.sis??'-'}<small> / ${u.dia??'-'} ${u.unidad}</small></div><div class="info">Pulso ${u.pulso??'-'} · ${fecha(u)}</div>${aviso(u)}`:'';
+  const s7=v.slice(0,7);
+  const med=k=>{const n=s7.map(x=>x[k]).filter(x=>x!=null);return n.length?Math.round(n.reduce((a,b)=>a+b,0)/n.length):'-'};
+  $('media').innerHTML=s7.length>1?`<h2>Media de las últimas ${s7.length} tomas</h2><div class="tres"><div><b style="color:var(--sis)">${med('sis')}</b><span>Sistólica</span></div><div><b style="color:var(--dia)">${med('dia')}</b><span>Diastólica</span></div><div><b>${med('pulso')}</b><span>Pulso</span></div></div>`:'';
+  $('filas').innerHTML=v.length?v.map(x=>`<div class="fila"><div>${fecha(x)}${aviso(x)}<div class="info">Pulso ${x.pulso??'-'}</div></div><b>${x.sis??'-'} / ${x.dia??'-'}</b></div>`).join(''):'<div class="info">Todavía no hay tomas.</div>';
+  const g=v.slice(0,30).reverse().filter(x=>x.sis!=null&&x.dia!=null);
   if(g.length<2){$('grafica').innerHTML='';return}
-  const todos=g.flatMap(x=>[x.sis,x.dia]).filter(n=>n!=null);
-  const min=Math.min(...todos)-5, max=Math.max(...todos)+5;
-  const linea=(k,c)=>`<polyline fill="none" stroke="${c}" stroke-width="3" points="${g.map((x,i)=>x[k]==null?'':`${30+i*(360/(g.length-1))},${170-(x[k]-min)/(max-min)*160}`).join(' ')}"/>`;
-  $('grafica').innerHTML=`<svg viewBox="0 0 400 180" aria-label="Sistólica y diastólica">
-  <text x="0" y="14" font-size="12" fill="currentColor">${Math.round(max)}</text>
-  <text x="0" y="170" font-size="12" fill="currentColor">${Math.round(min)}</text>
-  ${linea('sis','#e5484d')}${linea('dia','#1668dc')}</svg><p>Rojo: sistólica · Azul: diastólica</p>`;
+  const todos=g.flatMap(x=>[x.sis,x.dia]);
+  const min=Math.min(...todos,80)-5, max=Math.max(...todos,140)+5;
+  const X=i=>30+i*(360/(g.length-1)), Y=n=>170-(n-min)/(max-min)*160;
+  const ref=n=>`<line x1="30" x2="390" y1="${Y(n)}" y2="${Y(n)}" stroke="currentColor" opacity=".3" stroke-dasharray="4 4"/><text x="0" y="${Y(n)+4}" font-size="11" fill="currentColor" opacity=".6">${n}</text>`;
+  const linea=(k,c)=>`<polyline fill="none" stroke="var(${c})" stroke-width="2.5" stroke-linejoin="round" points="${g.map((x,i)=>`${X(i)},${Y(x[k])}`).join(' ')}"/>`+g.map((x,i)=>`<circle cx="${X(i)}" cy="${Y(x[k])}" r="3" fill="var(${c})"/>`).join('');
+  $('grafica').innerHTML=`<h2>Evolución</h2><svg viewBox="0 0 396 180" aria-label="Sistólica y diastólica">${g[0].unidad==='mmHg'?ref(135)+ref(85):''}${linea('sis','--sis')}${linea('dia','--dia')}</svg><div class="info">Rojo: sistólica · Azul: diastólica · Línea de puntos: 135/85</div>`;
 }
 $('usuario').onchange=pintar;
+// Aparato ya autorizado: si el navegador lo recuerda, se conecta sin mostrar la lista
+let aparato=null;
+navigator.bluetooth?.getDevices?.().then(l=>{aparato=aparato||l[0]||null}).catch(()=>{});
 $('leer').onclick=async()=>{
   if(!navigator.bluetooth){estado('Este navegador no tiene Bluetooth web. En iPhone ábrela con Bluefy.');return}
   try{
-    estado('Elige el tensiómetro…');
-    const disp=await navigator.bluetooth.requestDevice({
-      filters:[{services:['blood_pressure']},{namePrefix:'SBM'}],
-      optionalServices:['blood_pressure']});
+    if(!aparato){
+      estado('Elige el tensiómetro…');
+      aparato=await navigator.bluetooth.requestDevice({
+        filters:[{services:['blood_pressure']},{namePrefix:'SBM'}],
+        optionalServices:['blood_pressure']});
+    }
+    const disp=aparato;
     let total=0,nuevas=0;
-    disp.addEventListener('gattserverdisconnected',()=>estado(`Terminado: ${total} recibidas, ${nuevas} nuevas.`),{once:true});
+    disp.ongattserverdisconnected=()=>estado(`Terminado: ${total} recibidas, ${nuevas} nuevas.`);
     estado('Conectando… si pide PIN, copia el de la pantalla del tensiómetro.');
-    const srv=await disp.gatt.connect();
+    let reloj;
+    const srv=await Promise.race([disp.gatt.connect(),new Promise((_,no)=>{reloj=setTimeout(()=>{disp.gatt.disconnect();no(new Error('no responde. Pulsa M y vuelve a tocar «Leer».'))},20000)})]).finally(()=>clearTimeout(reloj));
     const car=await (await srv.getPrimaryService('blood_pressure')).getCharacteristic('blood_pressure_measurement');
-    car.addEventListener('characteristicvaluechanged',ev=>{
+    car.oncharacteristicvaluechanged=ev=>{
       try{
         total++;
         if(anadir(interpretar(ev.target.value))){nuevas++;guardar();pintar()}
         estado(`Recibiendo: ${total}…`);
       }catch(e){estado('Dato no reconocido: '+e.message)}
-    });
+    };
     await car.startNotifications();
-  }catch(e){estado('No se pudo leer: '+e.message)}
+  }catch(e){aparato=null;estado('No se pudo leer: '+e.message)}
 };
 $('csv').onclick=async()=>{
   const t='usuario,fecha,sistolica,diastolica,media,pulso,unidad,ritmo_irregular\n'+datos.map(x=>[x.usuario==null?'':x.usuario+1,x.fecha,x.sis,x.dia,x.media,x.pulso,x.unidad,x.arritmia?'si':'no'].join(',')).join('\n');
