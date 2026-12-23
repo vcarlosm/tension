@@ -26,6 +26,7 @@ button,select{font:inherit;border-radius:14px;border:1px solid var(--borde);back
 .fila{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--borde);font-variant-numeric:tabular-nums}
 .fila b{font-size:20px}
 .aviso{color:#d97706;font-size:13px}
+.pulso{font-size:19px;font-weight:700;color:var(--texto)}
 .pie{display:flex;gap:8px}
 .pie button{flex:1}
 #borrar{color:var(--sis)}
@@ -94,11 +95,11 @@ function pintar(){
   const fecha=x=>x.fecha?`${x.fecha.slice(8,10)}/${x.fecha.slice(5,7)}/${x.fecha.slice(0,4)} · ${x.fecha.slice(11,16)}`:'sin fecha';
   const aviso=x=>x.arritmia?'<div class="aviso">⚠︎ ritmo irregular</div>':'';
   const u=v[0];
-  $('ultima').innerHTML=u?`<h2>Última toma</h2><div class="grande">${u.sis??'-'}<small> / ${u.dia??'-'} ${u.unidad}</small></div><div class="info">Pulso ${u.pulso??'-'} · ${fecha(u)}</div>${aviso(u)}`:'';
+  $('ultima').innerHTML=u?`<h2>Última toma</h2><div class="grande">${u.sis??'-'}<small> / ${u.dia??'-'} ${u.unidad}</small></div><div class="info"><span class="pulso">Pulso ${u.pulso??'-'}</span> · ${fecha(u)}</div>${aviso(u)}`:'';
   const s7=v.slice(0,7);
   const med=k=>{const n=s7.map(x=>x[k]).filter(x=>x!=null);return n.length?Math.round(n.reduce((a,b)=>a+b,0)/n.length):'-'};
   $('media').innerHTML=s7.length>1?`<h2>Media de las últimas ${s7.length} tomas</h2><div class="tres"><div><b style="color:var(--sis)">${med('sis')}</b><span>Sistólica</span></div><div><b style="color:var(--dia)">${med('dia')}</b><span>Diastólica</span></div><div><b>${med('pulso')}</b><span>Pulso</span></div></div>`:'';
-  $('filas').innerHTML=v.length?v.map(x=>`<div class="fila"><div>${fecha(x)}${aviso(x)}<div class="info">Pulso ${x.pulso??'-'}</div></div><b>${x.sis??'-'} / ${x.dia??'-'}</b></div>`).join(''):'<div class="info">Todavía no hay tomas.</div>';
+  $('filas').innerHTML=v.length?v.map(x=>`<div class="fila"><div>${fecha(x)}${aviso(x)}<div class="info pulso">Pulso ${x.pulso??'-'}</div></div><b>${x.sis??'-'} / ${x.dia??'-'}</b></div>`).join(''):'<div class="info">Todavía no hay tomas.</div>';
   const g=v.slice(0,30).reverse().filter(x=>x.sis!=null&&x.dia!=null);
   if(g.length<2){$('grafica').innerHTML='';return}
   const todos=g.flatMap(x=>[x.sis,x.dia]);
