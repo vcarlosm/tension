@@ -26,7 +26,6 @@ button,select{font:inherit;border-radius:14px;border:1px solid var(--borde);back
 .fila{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--borde);font-variant-numeric:tabular-nums}
 .fila b{font-size:20px}
 .aviso{color:#d97706;font-size:13px}
-.pulso{font-size:19px;font-weight:700;color:var(--texto)}
 .pie{display:flex;gap:8px}
 .pie button{flex:1}
 #borrar{color:var(--sis)}
@@ -95,11 +94,11 @@ function pintar(){
   const fecha=x=>x.fecha?`${x.fecha.slice(8,10)}/${x.fecha.slice(5,7)}/${x.fecha.slice(0,4)} · ${x.fecha.slice(11,16)}`:'sin fecha';
   const aviso=x=>x.arritmia?'<div class="aviso">⚠︎ ritmo irregular</div>':'';
   const u=v[0];
-  $('ultima').innerHTML=u?`<h2>Última toma</h2><div class="grande">${u.sis??'-'}<small> / ${u.dia??'-'} ${u.unidad}</small></div><div class="info"><span class="pulso">Pulso ${u.pulso??'-'}</span> · ${fecha(u)}</div>${aviso(u)}`:'';
+  $('ultima').innerHTML=u?`<h2>Última toma</h2><div class="grande">${u.sis??'-'}<small> / ${u.dia??'-'} ${u.unidad}</small></div><div class="info">Pulso ${u.pulso??'-'} · ${fecha(u)}</div>${aviso(u)}`:'';
   const s7=v.slice(0,7);
   const med=k=>{const n=s7.map(x=>x[k]).filter(x=>x!=null);return n.length?Math.round(n.reduce((a,b)=>a+b,0)/n.length):'-'};
   $('media').innerHTML=s7.length>1?`<h2>Media de las últimas ${s7.length} tomas</h2><div class="tres"><div><b style="color:var(--sis)">${med('sis')}</b><span>Sistólica</span></div><div><b style="color:var(--dia)">${med('dia')}</b><span>Diastólica</span></div><div><b>${med('pulso')}</b><span>Pulso</span></div></div>`:'';
-  $('filas').innerHTML=v.length?v.map(x=>`<div class="fila"><div>${fecha(x)}${aviso(x)}<div class="info pulso">Pulso ${x.pulso??'-'}</div></div><b>${x.sis??'-'} / ${x.dia??'-'}</b></div>`).join(''):'<div class="info">Todavía no hay tomas.</div>';
+  $('filas').innerHTML=v.length?v.map(x=>`<div class="fila"><div>${fecha(x)}${aviso(x)}<div class="info">Pulso ${x.pulso??'-'}</div></div><b>${x.sis??'-'} / ${x.dia??'-'}</b></div>`).join(''):'<div class="info">Todavía no hay tomas.</div>';
   const g=v.slice(0,30).reverse().filter(x=>x.sis!=null&&x.dia!=null);
   if(g.length<2){$('grafica').innerHTML='';return}
   const todos=g.flatMap(x=>[x.sis,x.dia]);
@@ -110,34 +109,27 @@ function pintar(){
   $('grafica').innerHTML=`<h2>Evolución</h2><svg viewBox="0 0 396 180" aria-label="Sistólica y diastólica">${g[0].unidad==='mmHg'?ref(135)+ref(85):''}${linea('sis','--sis')}${linea('dia','--dia')}</svg><div class="info">Rojo: sistólica · Azul: diastólica · Línea de puntos: 135/85</div>`;
 }
 $('usuario').onchange=pintar;
-// Aparato ya autorizado: si el navegador lo recuerda, se conecta sin mostrar la lista
-let aparato=null;
-navigator.bluetooth?.getDevices?.().then(l=>{aparato=aparato||l[0]||null}).catch(()=>{});
 $('leer').onclick=async()=>{
   if(!navigator.bluetooth){estado('Este navegador no tiene Bluetooth web. En iPhone ábrela con Bluefy.');return}
   try{
-    if(!aparato){
-      estado('Elige el tensiómetro…');
-      aparato=await navigator.bluetooth.requestDevice({
-        filters:[{services:['blood_pressure']},{namePrefix:'SBM'}],
-        optionalServices:['blood_pressure']});
-    }
-    const disp=aparato;
+    estado('Elige el tensiómetro…');
+    const disp=await navigator.bluetooth.requestDevice({
+      filters:[{services:['blood_pressure']},{namePrefix:'SBM'}],
+      optionalServices:['blood_pressure']});
     let total=0,nuevas=0;
-    disp.ongattserverdisconnected=()=>estado(`Terminado: ${total} recibidas, ${nuevas} nuevas.`);
+    disp.addEventListener('gattserverdisconnected',()=>estado(`Terminado: ${total} recibidas, ${nuevas} nuevas.`),{once:true});
     estado('Conectando… si pide PIN, copia el de la pantalla del tensiómetro.');
-    let reloj;
-    const srv=await Promise.race([disp.gatt.connect(),new Promise((_,no)=>{reloj=setTimeout(()=>{disp.gatt.disconnect();no(new Error('no responde. Pulsa M y vuelve a tocar «Leer».'))},20000)})]).finally(()=>clearTimeout(reloj));
+    const srv=await disp.gatt.connect();
     const car=await (await srv.getPrimaryService('blood_pressure')).getCharacteristic('blood_pressure_measurement');
-    car.oncharacteristicvaluechanged=ev=>{
+    car.addEventListener('characteristicvaluechanged',ev=>{
       try{
         total++;
         if(anadir(interpretar(ev.target.value))){nuevas++;guardar();pintar()}
         estado(`Recibiendo: ${total}…`);
       }catch(e){estado('Dato no reconocido: '+e.message)}
-    };
+    });
     await car.startNotifications();
-  }catch(e){aparato=null;estado('No se pudo leer: '+e.message)}
+  }catch(e){estado('No se pudo leer: '+e.message)}
 };
 $('csv').onclick=async()=>{
   const t='usuario,fecha,sistolica,diastolica,media,pulso,unidad,ritmo_irregular\n'+datos.map(x=>[x.usuario==null?'':x.usuario+1,x.fecha,x.sis,x.dia,x.media,x.pulso,x.unidad,x.arritmia?'si':'no'].join(',')).join('\n');
